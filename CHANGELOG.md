@@ -1,5 +1,11 @@
 # mobx-formly
 
+## 0.3.0
+
+### Minor Changes
+
+- 9c8ea98: Support distinct form input and validated output types, so schema-transformed values are typed correctly by `submit()` and `handleSubmit()`.
+
 ## 0.2.0
 
 ### Minor Changes
