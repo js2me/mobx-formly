@@ -632,4 +632,15 @@ describe('Form', () => {
     expect(form.isSubmitSuccessful).toBe(true);
     expect(form.submitCount).toBe(2);
   });
+
+  it('submit() resolves with the schema output', async () => {
+    const schema = z.object({ age: z.string().transform(Number) });
+    const form = new BaseForm<{ age: string }, { age: number }>({
+      values: { age: '21' },
+      schema,
+    });
+    const result = await form.submit();
+    expect(result).toEqual({ age: 21 });
+    expect(form.values.age).toBe('21');
+  });
 });

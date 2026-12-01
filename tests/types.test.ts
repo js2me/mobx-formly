@@ -94,3 +94,33 @@ test('infers Map field paths, root errors, and async mutate results', () => {
   // @ts-expect-error Map keys participate in checked field paths.
   form.setValue('settings.secondary.enabled', false);
 });
+
+test('threads the schema output through onValid and submit', () => {
+  const schema = z.object({ count: z.string().transform(Number) });
+  const form = new BaseForm<{ count: string }, { count: number }>({
+    values: { count: '7' },
+    schema,
+  });
+
+  expectTypeOf(form.values.count).toEqualTypeOf<string>();
+
+  form.handleSubmit({
+    onValid: (values) => {
+      expectTypeOf(values.count).toEqualTypeOf<number>();
+    },
+  });
+
+  expectTypeOf(form.submit()).resolves.toEqualTypeOf<{ count: number }>();
+});
+
+test('options onValid receives the output type for a transforming schema', () => {
+  const schema = z.object({ count: z.string().transform(Number) });
+  const form = new BaseForm<{ count: string }, { count: number }>({
+    values: { count: '7' },
+    schema,
+    onValid: (values) => {
+      expectTypeOf(values.count).toEqualTypeOf<number>();
+    },
+  });
+  expectTypeOf(form).toMatchTypeOf<import('../src/index.js').Form<{ count: string }, { count: number }>>();
+});

@@ -17,7 +17,7 @@ export function createForm<S extends FormSchema<any>>(
  *
  * [**Documentation**](https://js2me.github.io/mobx-formly/guide/getting-started.html)
  */
-export function createForm<T extends FieldValues = FieldValues>(options?: FormOptions<T>): Form<T>;
+export function createForm<TInput extends FieldValues = FieldValues>(options?: FormOptions<TInput>): Form<TInput>;
 // Implementation signature is intentionally loose: callers only see the typed overloads above.
 export function createForm(...args: any[]): any {
   return new BaseForm(args[0] ?? {});
