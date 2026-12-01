@@ -57,9 +57,9 @@ export type SchemaOutput<S> = S extends SafeParseFormSchema<infer T>
     ? T
     : never;
 /** Dot-separated path into the form value tree, for example `user.email`. */
-export type FieldPath<T = FieldValues> = 'root' | {
-  [K in Extract<keyof T, string>]: FieldPathForValue<K, T[K]>
-}[Extract<keyof T, string>];
+export type FieldPath<TInput = FieldValues> = 'root' | {
+  [K in Extract<keyof TInput, string>]: FieldPathForValue<K, TInput[K]>
+}[Extract<keyof TInput, string>];
 
 type FieldPathForValue<K extends string, V> =
   V extends readonly (infer I)[]
@@ -78,19 +78,19 @@ type FieldPathForValue<K extends string, V> =
           ? K | `${K}.${FieldPath<V>}`
           : K;
 
-export type FieldPathValue<T, P extends string> =
+export type FieldPathValue<TInput, P extends string> =
   P extends `${infer K}.${infer Rest}`
-    ? K extends keyof T
-      ? FieldPathValue<T[K], Rest>
-      : T extends readonly (infer I)[]
+    ? K extends keyof TInput
+      ? FieldPathValue<TInput[K], Rest>
+      : TInput extends readonly (infer I)[]
         ? FieldPathValue<I, Rest>
-        : T extends ReadonlyMap<infer MapKey, infer MapValue>
+        : TInput extends ReadonlyMap<infer MapKey, infer MapValue>
           ? K extends MapKey ? FieldPathValue<MapValue, Rest> : never
           : never
-    : P extends keyof T ? T[P]
-      : T extends readonly (infer I)[]
+    : P extends keyof TInput ? TInput[P]
+      : TInput extends readonly (infer I)[]
         ? P extends `${number}` ? I : never
-        : T extends ReadonlyMap<infer MapKey, infer MapValue>
+        : TInput extends ReadonlyMap<infer MapKey, infer MapValue>
           ? P extends MapKey ? MapValue : never
           : never;
 
@@ -104,9 +104,9 @@ export interface FieldError {
 export type ValidateResult = boolean | string | string[] | undefined;
 
 /** Checks a field value against the rest of the form values. */
-export type FieldValidate<TValue = unknown, TValues extends FieldValues = FieldValues> = (
+export type FieldValidate<TValue = unknown, TInput extends FieldValues = FieldValues> = (
   value: TValue,
-  values: TValues,
+  values: TInput,
 ) => ValidateResult | Promise<ValidateResult>;
 
 export type ErrorNamespacePath = 'root' | `root.${string}`;
@@ -125,8 +125,8 @@ type FieldErrorTree<V> =
             ? FieldError & FieldErrors<V>
             : FieldError;
 
-export type FieldErrors<T extends object = FieldValues> = {
-  [K in keyof T]?: FieldErrorTree<T[K]>;
+export type FieldErrors<TInput extends object = FieldValues> = {
+  [K in keyof TInput]?: FieldErrorTree<TInput[K]>;
 } & { root?: GlobalErrors };
 
 export interface FieldState {
@@ -148,15 +148,15 @@ type FieldStateValueTree<V> =
           ? FieldState & FieldStateTree<V>
           : FieldState;
 
-export type FieldStateTree<T extends object = FieldValues> = {
-  [K in keyof T]?: FieldStateValueTree<T[K]>;
+export type FieldStateTree<TInput extends object = FieldValues> = {
+  [K in keyof TInput]?: FieldStateValueTree<TInput[K]>;
 } & { root?: FieldState };
 
-export interface FormState<T extends FieldValues = FieldValues> {
-  errors: FieldErrors<T>;
-  dirtyFields: Partial<Record<FieldPath<T>, true>>;
-  touchedFields: Partial<Record<FieldPath<T>, true>>;
-  validatingFields: Partial<Record<FieldPath<T>, true>>;
+export interface FormState<TInput extends FieldValues = FieldValues> {
+  errors: FieldErrors<TInput>;
+  dirtyFields: Partial<Record<FieldPath<TInput>, true>>;
+  touchedFields: Partial<Record<FieldPath<TInput>, true>>;
+  validatingFields: Partial<Record<FieldPath<TInput>, true>>;
   isDirty: boolean;
   isTouched: boolean;
   isValid: boolean;
@@ -168,16 +168,16 @@ export interface FormState<T extends FieldValues = FieldValues> {
   disabled: boolean;
 }
 
-export interface RegisterOptions<T extends FieldValues = FieldValues> {
+export interface RegisterOptions<TInput extends FieldValues = FieldValues> {
   required?: string | boolean;
   minLength?: { value: number; message?: string };
   maxLength?: { value: number; message?: string };
   min?: { value: number; message?: string };
   max?: { value: number; message?: string };
   pattern?: { value: RegExp; message?: string };
-  validate?: FieldValidate<unknown, T> | Record<string, FieldValidate<unknown, T>>;
+  validate?: FieldValidate<unknown, TInput> | Record<string, FieldValidate<unknown, TInput>>;
   /** Field paths re-validated whenever this field changes. */
-  deps?: FieldPath<T> | FieldPath<T>[];
+  deps?: FieldPath<TInput> | FieldPath<TInput>[];
   valueAsNumber?: boolean;
   valueAsDate?: boolean;
   setValueAs?: (value: unknown) => unknown;
@@ -205,11 +205,11 @@ export interface TriggerConfig {
   shouldTouch?: boolean;
 }
 
-export interface ResetFieldOptions<T extends FieldValues, P extends FieldPath<T>> {
+export interface ResetFieldOptions<TInput extends FieldValues, P extends FieldPath<TInput>> {
   keepDirty?: boolean;
   keepTouched?: boolean;
   keepError?: boolean;
-  defaultValue?: FieldPathValue<T, P>;
+  defaultValue?: FieldPathValue<TInput, P>;
 }
 
 export interface ResetOptions {
@@ -226,12 +226,12 @@ export interface ResetOptions {
   keepSubmitCount?: boolean;
 }
 
-export interface FormOptions<T extends FieldValues> {
-  defaultValues?: Partial<T>;
-  values?: Partial<T>;
-  schema?: FormSchema<T>;
+export interface FormOptions<TInput extends FieldValues, TOutput = TInput> {
+  defaultValues?: Partial<TInput>;
+  values?: Partial<TInput>;
+  schema?: FormSchema<TInput> | FormSchema<TOutput>;
   /** A resolver may submit transformed values, so its output type is not tied to the field values type. */
-  resolver?: Resolver<T, any>;
+  resolver?: Resolver<TInput, TOutput>;
   context?: unknown;
   mode?: 'onSubmit' | 'onChange' | 'onBlur' | 'onTouched' | 'all';
   reValidateMode?: 'onChange' | 'onBlur';
@@ -241,31 +241,31 @@ export interface FormOptions<T extends FieldValues> {
   shouldFocusError?: boolean;
   disabled?: boolean;
   /** Called by `handleSubmit(event)` after validation passes. */
-  onValid?: SubmitHandlers<T>['onValid'];
+  onValid?: SubmitHandlers<TInput, TOutput>['onValid'];
   /** Called by `handleSubmit(event)` after validation fails. */
-  onInvalid?: SubmitHandlers<T>['onInvalid'];
+  onInvalid?: SubmitHandlers<TInput, TOutput>['onInvalid'];
 }
 
-export interface ResolverOptions<T extends FieldValues> {
+export interface ResolverOptions<TInput extends FieldValues> {
   criteriaMode?: 'firstError' | 'all';
-  fields: Record<string, RegisterOptions<T>>;
-  names?: FieldPath<T>[];
+  fields: Record<string, RegisterOptions<TInput>>;
+  names?: FieldPath<TInput>[];
   shouldUseNativeValidation?: boolean;
 }
 
-export type ResolverResult<T extends FieldValues, TTransformedValues = T> =
-  | { values: TTransformedValues; errors: Record<string, never> }
-  | { values: Record<string, never>; errors: FieldErrors<T> };
+export type ResolverResult<TInput extends FieldValues, TOutput = TInput> =
+  | { values: TOutput; errors: Record<string, never> }
+  | { values: Record<string, never>; errors: FieldErrors<TInput> };
 
-export type Resolver<T extends FieldValues = FieldValues, TTransformedValues = T> = (
-  values: T,
+export type Resolver<TInput extends FieldValues = FieldValues, TOutput = TInput> = (
+  values: TInput,
   context: unknown,
-  options: ResolverOptions<T>,
-) => ResolverResult<T, TTransformedValues> | Promise<ResolverResult<T, TTransformedValues>>;
+  options: ResolverOptions<TInput>,
+) => ResolverResult<TInput, TOutput> | Promise<ResolverResult<TInput, TOutput>>;
 
-export interface SubmitHandlers<T extends FieldValues> {
-  onValid: (values: T, form: unknown) => void | Promise<void>;
-  onInvalid?: (errors: FieldErrors<T>, form: unknown) => void | Promise<void>;
+export interface SubmitHandlers<TInput extends FieldValues, TOutput = TInput> {
+  onValid: (values: TOutput, form: unknown) => void | Promise<void>;
+  onInvalid?: (errors: FieldErrors<TInput>, form: unknown) => void | Promise<void>;
 }
 
 /** Minimal submit event shape accepted by `handleSubmit(event)`. */

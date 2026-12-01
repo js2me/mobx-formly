@@ -6,17 +6,17 @@ import type {
 import { findErrorAtPath, setAtPath } from './utils.js';
 
 /** Form-side collaborators the validator needs, kept as callbacks so Form internals stay private. */
-export interface ValidatorHost<T extends FieldValues> {
+export interface ValidatorHost<TInput extends FieldValues, TOutput = TInput> {
   /** Current form options: schema, resolver, criteriaMode, delayError, and native validation settings. */
-  readonly options: FormOptions<T>;
+  readonly options: FormOptions<TInput, TOutput>;
   /** Registration options per field path. */
-  readonly fieldOptions: Map<string, RegisterOptions<T>>;
+  readonly fieldOptions: Map<string, RegisterOptions<TInput>>;
   /** Registered field refs used for native validity reporting. */
   readonly refs: Map<string, Ref<HTMLElement | null>>;
   /** Current value stored at the field path. */
   valueAt(path: string): unknown;
   /** Plain copy of the current values for schema and resolver runs. */
-  snapshot(): T;
+  snapshot(): TInput;
   /** Applies a validated error to the form state. */
   applyError(path: string, error: FieldError | undefined): void;
 }
@@ -28,38 +28,38 @@ export interface ValidatorHost<T extends FieldValues> {
  * checks registration rules with firstError or all criteria modes, relays
  * messages to native DOM validity, and can delay error display.
  */
-export class FormValidator<T extends FieldValues> {
+export class FormValidator<TInput extends FieldValues, TOutput = TInput> {
   private readonly delayedErrorTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly delayedErrors = new Map<string, FieldError>();
 
-  constructor(private readonly host: ValidatorHost<T>) {}
+  constructor(private readonly host: ValidatorHost<TInput, TOutput>) {}
 
   /** Validates values with the resolver or schema and returns nested errors and resolver output. */
-  async resolveSchemaErrors(paths?: string[]): Promise<{ errors: FieldErrors<T>; values?: T }> {
+  async resolveSchemaErrors(paths?: string[]): Promise<{ errors: FieldErrors<TInput>; values?: TOutput }> {
     const options = this.host.options;
     if (options.resolver) {
       const result = await options.resolver(this.host.snapshot(), options.context, {
         criteriaMode: options.criteriaMode,
         fields: Object.fromEntries(this.host.fieldOptions),
-        names: paths as FieldPath<T>[] | undefined,
+        names: paths as FieldPath<TInput>[] | undefined,
         shouldUseNativeValidation: options.shouldUseNativeValidation,
       });
       return { errors: result.errors, values: this.resolverResultValues(result) };
     }
-    if (!options.schema) return { errors: {} };
+    if (!options.schema) return { errors: {}, values: this.host.snapshot() as unknown as TOutput };
     const schema = options.schema;
     if ('safeParseAsync' in schema) {
-      const result = await schema.safeParseAsync(this.host.snapshot()) as SchemaResult<T>;
+      const result = await schema.safeParseAsync(this.host.snapshot()) as SchemaResult<TOutput>;
       if (result.success) return { errors: {}, values: result.data };
       return { errors: this.normalizeSchemaErrors(result.error) };
     }
     if ('~standard' in schema) {
       const result = await schema['~standard'].validate(this.host.snapshot());
-      if ('value' in result && !result.issues) return { errors: {}, values: result.value as T };
+      if ('value' in result && !result.issues) return { errors: {}, values: result.value as TOutput };
       return { errors: this.normalizeSchemaErrors({ issues: result.issues ?? [] }) };
     }
-    const result = await schema['~run']({ value: this.host.snapshot(), typed: false }, {}) as ValibotRunResult<T>;
-    if (!result.issues?.length) return { errors: {}, values: result.value as T };
+    const result = await schema['~run']({ value: this.host.snapshot(), typed: false }, {}) as ValibotRunResult<TOutput>;
+    if (!result.issues?.length) return { errors: {}, values: result.value as TOutput };
     return { errors: this.normalizeSchemaErrors({ issues: result.issues }) };
   }
 
@@ -198,13 +198,13 @@ export class FormValidator<T extends FieldValues> {
     this.delayedErrors.clear();
   }
 
-  private resolverResultValues(result: ResolverResult<T>): T | undefined {
-    return Object.keys(result.errors).length === 0 ? result.values as T : undefined;
+  private resolverResultValues(result: ResolverResult<TInput, TOutput>): TOutput | undefined {
+    return Object.keys(result.errors).length === 0 ? result.values as TOutput : undefined;
   }
 
-  private normalizeSchemaErrors(error: { issues: readonly (SchemaIssue | StandardSchemaIssue)[] }): FieldErrors<T> {
+  private normalizeSchemaErrors(error: { issues: readonly (SchemaIssue | StandardSchemaIssue)[] }): FieldErrors<TInput> {
     const collectAll = this.host.options.criteriaMode === 'all';
-    return error.issues.reduce<FieldErrors<T>>((errors, issue) => {
+    return error.issues.reduce<FieldErrors<TInput>>((errors, issue) => {
       const path = (issue.path ?? []).map((part) => String(typeof part === 'object' && 'key' in part ? part.key : part)).join('.') || 'root';
       const typedIssue = issue as SchemaIssue;
       const type = typedIssue.code ?? typedIssue.type ?? 'validation';

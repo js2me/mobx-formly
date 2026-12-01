@@ -18,8 +18,8 @@ const isPromiseLike = (value: unknown): value is Promise<void> =>
  *
  * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#submit)
  */
-export class FormValidationError<T extends FieldValues = FieldValues> extends Error {
-  constructor(public readonly errors: FieldErrors<T>) {
+export class FormValidationError<TInput extends FieldValues = FieldValues> extends Error {
+  constructor(public readonly errors: FieldErrors<TInput>) {
     super('Form validation failed');
     this.name = 'FormValidationError';
   }
@@ -33,26 +33,26 @@ export class FormValidationError<T extends FieldValues = FieldValues> extends Er
  *
  * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html)
  */
-export interface Form<T extends FieldValues = FieldValues> {
+export interface Form<TInput extends FieldValues = FieldValues, TOutput = TInput> {
   /**
    * Current form values.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#values)
    */
-  values: T;
+  values: TInput;
   /**
    * Cached default values used by reset, resetField, and dirty comparison.
    * Updated by reset unless `keepDefaultValues` is passed.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#defaultvalues)
    */
-  defaultValues: T;
+  defaultValues: TInput;
   /**
    * Validation errors nested by field path.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#errors)
    */
-  readonly errors: FieldErrors<T>;
+  readonly errors: FieldErrors<TInput>;
   /**
    * Field paths whose values differ from their defaults.
    *
@@ -76,7 +76,7 @@ export interface Form<T extends FieldValues = FieldValues> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#fieldstate)
    */
-  readonly fieldState: FieldStateTree<T>;
+  readonly fieldState: FieldStateTree<TInput>;
   /**
    * Whether a submission is currently running.
    *
@@ -144,30 +144,30 @@ export interface Form<T extends FieldValues = FieldValues> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#snapshot)
    */
-  readonly snapshot: T;
+  readonly snapshot: TInput;
   /**
    * Registers a field and returns its ref and event handlers.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#registername-options)
    */
-  register(name: FieldPath<T>, options?: RegisterOptions<T>): RegisterReturn;
+  register(name: FieldPath<TInput>, options?: RegisterOptions<TInput>): RegisterReturn;
   /**
    * Returns the stable MobX-aware ref for a field path, creating it on demand.
    * The ref can be used by a view adapter before the field is registered.
    */
-  ref(name: FieldPath<T>): Ref<HTMLElement | null>;
+  ref(name: FieldPath<TInput>): Ref<HTMLElement | null>;
   /**
    * Removes a field, its value, and its associated state.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#unregistername)
    */
-  unregister(name: FieldPath<T>): void;
+  unregister(name: FieldPath<TInput>): void;
   /**
    * Updates a field value and optionally changes its state or validates it.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#setvaluename-value-config)
    */
-  setValue<P extends FieldPath<T>>(name: P, value: FieldPathValue<T, P>, config?: SetValueConfig): void;
+  setValue<P extends FieldPath<TInput>>(name: P, value: FieldPathValue<TInput, P>, config?: SetValueConfig): void;
   /**
    * Groups direct value changes, reconciles all dirty paths, and optionally
    * validates the complete form.
@@ -181,25 +181,25 @@ export interface Form<T extends FieldValues = FieldValues> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#seterrorname-error)
    */
-  setError(name: FieldPath<T> | ErrorNamespacePath, error: FieldError, config?: SetErrorConfig): void;
+  setError(name: FieldPath<TInput> | ErrorNamespacePath, error: FieldError, config?: SetErrorConfig): void;
   /**
    * Clears one, several, or all field errors.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#clearerrorsname)
    */
-  clearErrors(name?: FieldPath<T> | ErrorNamespacePath | Array<FieldPath<T> | ErrorNamespacePath>): void;
+  clearErrors(name?: FieldPath<TInput> | ErrorNamespacePath | Array<FieldPath<TInput> | ErrorNamespacePath>): void;
   /**
    * Validates one field, several fields, or the complete form.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#triggername)
    */
-  trigger(name?: FieldPath<T> | FieldPath<T>[], config?: TriggerConfig): Promise<boolean>;
+  trigger(name?: FieldPath<TInput> | FieldPath<TInput>[], config?: TriggerConfig): Promise<boolean>;
   /**
    * Creates an asynchronous submit handler with validation and result callbacks.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#handlesubmithandlers)
    */
-  handleSubmit(handlers: SubmitHandlers<T>): () => Promise<void>;
+  handleSubmit(handlers: SubmitHandlers<TInput, TOutput>): () => Promise<void>;
   /**
    * Prevents the event default and submits with `onValid` / `onInvalid` from form options.
    * Bound to the form, so it can be passed directly as `<form onSubmit={form.handleSubmit}>`.
@@ -213,48 +213,48 @@ export interface Form<T extends FieldValues = FieldValues> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#submit)
    */
-  submit(): Promise<T>;
+  submit(): Promise<TOutput>;
   /**
    * Resets values and selected form state.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#resetvalues-options)
    */
-  reset(values?: Partial<T>, options?: ResetOptions): void;
+  reset(values?: Partial<TInput>, options?: ResetOptions): void;
   /**
    * Resets one field to its current default value and clears its state.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#resetfieldname)
    */
-  resetField<P extends FieldPath<T>>(name: P, options?: ResetFieldOptions<T, P>): void;
+  resetField<P extends FieldPath<TInput>>(name: P, options?: ResetFieldOptions<TInput, P>): void;
   /**
    * Focuses a registered field when its ref points to a focusable element.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#setfocusname)
    */
-  setFocus(name: FieldPath<T>): void;
+  setFocus(name: FieldPath<TInput>): void;
 }
 
-export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
+export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput> implements Form<TInput, TOutput> {
   /**
    * Current form values.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#values)
    */
-  values: T;
+  values: TInput;
   /**
    * Cached default values used by reset, resetField, and dirty comparison.
    * Updated by reset unless `keepDefaultValues` is passed.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#defaultvalues)
    */
-  defaultValues: T;
+  defaultValues: TInput;
 
   private readonly errorStore = new PathStore<FieldError>();
   private readonly fieldStateStore = new PathStore<FieldState>();
 
   /** Validation errors nested by field path. */
-  get errors(): FieldErrors<T> {
-    return this.errorStore.proxy() as FieldErrors<T>;
+  get errors(): FieldErrors<TInput> {
+    return this.errorStore.proxy() as FieldErrors<TInput>;
   }
   /**
    * Field paths whose values differ from their defaults.
@@ -279,8 +279,8 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#fieldstate)
    */
-  get fieldState(): FieldStateTree<T> {
-    return this.fieldStateStore.proxy() as FieldStateTree<T>;
+  get fieldState(): FieldStateTree<TInput> {
+    return this.fieldStateStore.proxy() as FieldStateTree<TInput>;
   }
   /**
    * Whether a submission is currently running.
@@ -313,10 +313,10 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    */
   readonly refs = new Map<string, Ref<HTMLElement | null>>();
 
-  private readonly options: Required<Pick<FormOptions<T>, 'mode' | 'reValidateMode' | 'disabled' | 'shouldFocusError'>> & FormOptions<T>;
-  private readonly fieldOptions = new Map<string, RegisterOptions<T>>();
+  private readonly options: Required<Pick<FormOptions<TInput, TOutput>, 'mode' | 'reValidateMode' | 'disabled' | 'shouldFocusError'>> & FormOptions<TInput, TOutput>;
+  private readonly fieldOptions = new Map<string, RegisterOptions<TInput>>();
   private readonly touchedValidationFields = new Set<string>();
-  private readonly validator: FormValidator<T>;
+  private readonly validator: FormValidator<TInput, TOutput>;
   private activeSubmissions = 0;
   private resetVersion = 0;
   private readonly isValidOverride = observable.box<boolean | undefined>(undefined);
@@ -329,8 +329,8 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#constructor-options)
    */
-  constructor(options?: FormOptions<T>);
-  constructor(options: FormOptions<T> = {}) {
+  constructor(options?: FormOptions<TInput, TOutput>);
+  constructor(options: FormOptions<TInput, TOutput> = {}) {
     this.options = {
       ...options,
       mode: options.mode ?? 'onSubmit',
@@ -338,9 +338,9 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
       disabled: options.disabled ?? false,
       shouldFocusError: options.shouldFocusError ?? true,
     };
-    this.defaultValues = clone((options.defaultValues ?? {}) as T);
-    this.values = clone((options.values ?? options.defaultValues ?? {}) as T);
-    this.validator = new FormValidator<T>({
+    this.defaultValues = clone((options.defaultValues ?? {}) as TInput);
+    this.values = clone((options.values ?? options.defaultValues ?? {}) as TInput);
+    this.validator = new FormValidator<TInput, TOutput>({
       options: this.options,
       fieldOptions: this.fieldOptions,
       refs: this.refs,
@@ -426,8 +426,8 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#registername-options)
    */
-  register(name: FieldPath<T>, options: RegisterOptions<T> = {}): RegisterReturn {
-    const path = name as FieldPath<T> & string;
+  register(name: FieldPath<TInput>, options: RegisterOptions<TInput> = {}): RegisterReturn {
+    const path = name as FieldPath<TInput> & string;
     this.fieldOptions.set(path, options);
     const ref = this.ref(name);
     this.ensureFieldState(path);
@@ -439,13 +439,13 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
         const value = this.transformValue(extractValue(eventOrValue), options);
         const shouldValidate = this.shouldValidateOnChange(path);
         const deps = this.dependentFields(options.deps);
-        this.setValue(path, value as FieldPathValue<T, typeof path>, { shouldDirty: true, shouldValidate: false });
+        this.setValue(path, value as FieldPathValue<TInput, typeof path>, { shouldDirty: true, shouldValidate: false });
         if (shouldValidate && deps.length) {
-          await Promise.all([this.trigger(path), this.trigger(deps as FieldPath<T>[])]);
+          await Promise.all([this.trigger(path), this.trigger(deps as FieldPath<TInput>[])]);
         } else if (shouldValidate) {
           await this.trigger(path);
         } else if (deps.length) {
-          await this.trigger(deps as FieldPath<T>[]);
+          await this.trigger(deps as FieldPath<TInput>[]);
         }
       },
       onBlur: async () => {
@@ -464,7 +464,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    * Returns the stable MobX-aware ref for a field path, creating it on demand.
    * The ref can be used by a view adapter before the field is registered.
    */
-  ref(name: FieldPath<T>): Ref<HTMLElement | null> {
+  ref(name: FieldPath<TInput>): Ref<HTMLElement | null> {
     const path = name as string;
     let ref = this.refs.get(path);
     if (!ref) {
@@ -479,8 +479,8 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#unregistername)
    */
-  unregister(name: FieldPath<T>): void {
-    const path = name as FieldPath<T> & string;
+  unregister(name: FieldPath<TInput>): void {
+    const path = name as FieldPath<TInput> & string;
     this.fieldValidationVersions.set(path, (this.fieldValidationVersions.get(path) ?? 0) + 1);
     this.validator.cancelDelayed(path);
     this.touchedValidationFields.delete(path);
@@ -499,8 +499,8 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#setvaluename-value-config)
    */
-  setValue<P extends FieldPath<T>>(name: P, value: FieldPathValue<T, P>, config: SetValueConfig = {}): void {
-    const path = name as FieldPath<T> & string;
+  setValue<P extends FieldPath<TInput>>(name: P, value: FieldPathValue<TInput, P>, config: SetValueConfig = {}): void {
+    const path = name as FieldPath<TInput> & string;
     setAtPath(this.values, path, value);
     this.applyValueChange(path, config);
   }
@@ -528,7 +528,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
     this.finishMutation(before, config);
   }
 
-  private finishMutation(before: T, config: SetValueConfig): void {
+  private finishMutation(before: TInput, config: SetValueConfig): void {
     if (isEqual(before, this.values)) return;
     const changedPaths = collectChangedPaths(before, this.values);
     const dirtyPaths = collectDirtyPaths(this.values, this.defaultValues);
@@ -540,7 +540,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
   private applyValueChange(path: string, config: SetValueConfig): void {
     if (config.shouldDirty ?? true) this.updateDirty(path);
     if (config.shouldTouch ?? true) this.markTouched(path);
-    if (config.shouldValidate) void this.trigger(path as FieldPath<T>);
+    if (config.shouldValidate) void this.trigger(path as FieldPath<TInput>);
   }
 
   /**
@@ -548,8 +548,8 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#seterrorname-error)
    */
-  setError(name: FieldPath<T> | ErrorNamespacePath, error: FieldError, config: SetErrorConfig = {}): void {
-    const path = name as FieldPath<T> & string;
+  setError(name: FieldPath<TInput> | ErrorNamespacePath, error: FieldError, config: SetErrorConfig = {}): void {
+    const path = name as FieldPath<TInput> & string;
     this.validator.cancelDelayed(path);
     this.applyError(path, error);
     if (config.shouldFocus) this.refs.get(path)?.current?.focus();
@@ -560,7 +560,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#clearerrorsname)
    */
-  clearErrors(name?: FieldPath<T> | ErrorNamespacePath | Array<FieldPath<T> | ErrorNamespacePath>): void {
+  clearErrors(name?: FieldPath<TInput> | ErrorNamespacePath | Array<FieldPath<TInput> | ErrorNamespacePath>): void {
     if (!name) {
       this.validator.cancelAllDelayed();
       this.isValidOverride.set(undefined);
@@ -578,7 +578,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#triggername)
    */
-  async trigger(name?: FieldPath<T> | FieldPath<T>[], config: TriggerConfig = {}): Promise<boolean> {
+  async trigger(name?: FieldPath<TInput> | FieldPath<TInput>[], config: TriggerConfig = {}): Promise<boolean> {
     const paths = name ? (Array.isArray(name) ? name : [name]).map(String) : [...this.fieldOptions.keys()];
     if (config.shouldTouch) for (const path of paths) this.markTouched(path);
     const valid = (await this.runValidation(name)).valid;
@@ -586,7 +586,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
     return valid;
   }
 
-  private async runValidation(name?: FieldPath<T> | FieldPath<T>[]): Promise<{ valid: boolean; values?: T }> {
+  private async runValidation(name?: FieldPath<TInput> | FieldPath<TInput>[]): Promise<{ valid: boolean; values?: TOutput }> {
     this.hasValidationRun = true;
     const paths = name ? (Array.isArray(name) ? name : [name]).map(String) : undefined;
     const run = ++this.validationVersion;
@@ -633,7 +633,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#handlesubmithandlers)
    */
-  handleSubmit(handlers: SubmitHandlers<T>): () => Promise<void>;
+  handleSubmit(handlers: SubmitHandlers<TInput, TOutput>): () => Promise<void>;
   /**
    * Prevents the event default and submits with `onValid` / `onInvalid` from form options.
    * Bound to the form, so it can be passed directly as `<form onSubmit={form.handleSubmit}>`.
@@ -641,13 +641,13 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#handlesubmithandlers)
    */
   handleSubmit(event?: SubmitEvent): Promise<void>;
-  handleSubmit(arg?: SubmitHandlers<T> | SubmitEvent): (() => Promise<void>) | Promise<void> {
+  handleSubmit(arg?: SubmitHandlers<TInput, TOutput> | SubmitEvent): (() => Promise<void>) | Promise<void> {
     if (arg && 'onValid' in arg) return this.createSubmitHandler(arg);
     arg?.preventDefault();
     return this.createSubmitHandler(this.options)();
   }
 
-  private createSubmitHandler({ onValid, onInvalid }: Partial<SubmitHandlers<T>>): () => Promise<void> {
+  private createSubmitHandler({ onValid, onInvalid }: Partial<SubmitHandlers<TInput, TOutput>>): () => Promise<void> {
     return async () => {
       this.activeSubmissions += 1;
       this.isSubmitting = true;
@@ -657,7 +657,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
       try {
         const { valid, values } = await this.runValidation();
         if (valid) {
-          await onValid?.(values ?? this.snapshot, this);
+          await onValid?.((values ?? this.snapshot) as TOutput, this);
           runInAction(() => {
             if (this.resetVersion === submissionResetVersion) this.isSubmitSuccessful = true;
           });
@@ -683,13 +683,13 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#submit)
    */
-  async submit(): Promise<T> {
-    let result: { values: T } | { errors: FieldErrors<T> } | undefined;
+  async submit(): Promise<TOutput> {
+    let result: { values: TOutput } | { errors: FieldErrors<TInput> } | undefined;
     await this.createSubmitHandler({
       onValid: (values) => { result = { values }; },
       onInvalid: (errors) => { result = { errors }; },
     })();
-    if (!result || 'errors' in result) throw new FormValidationError<T>(result?.errors ?? {});
+    if (!result || 'errors' in result) throw new FormValidationError<TInput>(result?.errors ?? {});
     return result.values;
   }
 
@@ -698,7 +698,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#resetvalues-options)
    */
-  reset(values?: Partial<T>, options: ResetOptions = {}): void {
+  reset(values?: Partial<TInput>, options: ResetOptions = {}): void {
     this.validator.cancelAllDelayed();
     this.touchedValidationFields.clear();
     this.resetVersion += 1;
@@ -711,7 +711,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
       }
     }
     if (!options.keepValues) {
-      const next = clone((values ?? this.defaultValues) as T);
+      const next = clone((values ?? this.defaultValues) as TInput);
       if (options.keepDirtyValues) {
         for (const path of Object.keys(this.dirtyFields)) {
           const value = getAtPath(this.values, path);
@@ -746,7 +746,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#resetfieldname)
    */
-  resetField<P extends FieldPath<T>>(name: P, options: ResetFieldOptions<T, P> = {}): void {
+  resetField<P extends FieldPath<TInput>>(name: P, options: ResetFieldOptions<TInput, P> = {}): void {
     const path = name as string;
     this.validator.cancelDelayed(path);
     this.touchedValidationFields.delete(path);
@@ -769,14 +769,14 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#setfocusname)
    */
-  setFocus(name: FieldPath<T>): void { this.refs.get(name as string)?.current?.focus(); }
+  setFocus(name: FieldPath<TInput>): void { this.refs.get(name as string)?.current?.focus(); }
 
   /**
    * Returns a plain copy of the current values.
    *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#snapshot)
    */
-  get snapshot(): T { return clone(this.values); }
+  get snapshot(): TInput { return clone(this.values); }
 
   /** Reconciles dirty paths against the complete current value tree. */
   private syncDirtyFields(paths: string[]): void {
@@ -813,7 +813,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
     }
   }
 
-  private dependentFields(deps: RegisterOptions<T>['deps']): string[] {
+  private dependentFields(deps: RegisterOptions<TInput>['deps']): string[] {
     if (!deps) return [];
     return (Array.isArray(deps) ? deps : [deps]).map(String);
   }
@@ -839,7 +839,7 @@ export class BaseForm<T extends FieldValues = FieldValues> implements Form<T> {
     return version === undefined
       || (this.fieldOptions.has(path) && (this.fieldValidationVersions.get(path) ?? 0) === version);
   }
-  private transformValue(value: unknown, options: RegisterOptions<T>): unknown {
+  private transformValue(value: unknown, options: RegisterOptions<TInput>): unknown {
     if (options.setValueAs) return options.setValueAs(value);
     if (options.valueAsNumber) return value === '' ? Number.NaN : Number(value);
     if (options.valueAsDate) return new Date(String(value));
