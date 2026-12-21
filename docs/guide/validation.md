@@ -58,4 +58,4 @@ Use `setError` for server-side or application errors and `clearErrors` to remove
 Server-side or application errors can be added and cleared independently from schema
 validation. Errors can be cleared for one field, several fields, or the whole form.
 
-`trigger(name?)` validates one field, several fields, or the complete form and returns a boolean indicating whether the selected fields are valid. Validation results from older async runs are ignored when a newer run supersedes them.
+`trigger(name?)` validates one field, several fields, or the complete form and returns a boolean indicating whether the selected fields are valid. Validation is asynchronous, so runs may overlap. A newer run supersedes an older one only for the fields it covered: a second validation of the same field wins over the first, while two different fields validated in the same tick both apply their results. `reset()` supersedes every run started before it.

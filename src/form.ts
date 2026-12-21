@@ -214,6 +214,9 @@ export interface Form<TInput extends FieldValues = FieldValues, TOutput = TInput
   /**
    * Validates one field, several fields, or the complete form.
    *
+   * A newer run supersedes an older one only for the fields it covered, so
+   * validations of different fields started in the same tick all apply.
+   *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#triggername)
    */
   trigger(name?: FieldPath<TInput> | FieldPath<TInput>[], config?: TriggerConfig): Promise<boolean>;
@@ -343,7 +346,13 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
   private activeSubmissions = 0;
   private resetVersion = 0;
   private readonly isValidOverride = observable.box<boolean | undefined>(undefined);
+  /** Source of monotonically increasing validation run ids. */
   private validationVersion = 0;
+  /** Latest run that validated every field, started by `trigger()`, `mutate()`, submit, or the `isValid` warm-up. */
+  private fullValidationRun = 0;
+  /** Latest run that validated a given path through a partial `trigger(name)` or `setValue` validation. */
+  private readonly fieldValidationRuns = new Map<string, number>();
+  /** Bumped by `unregister` and `resetField` so results of a run started before them are dropped for that field. */
   private readonly fieldValidationVersions = new Map<string, number>();
   /** Whether at least one validation pass has completed since construction or reset. */
   private hasValidationRun = false;
@@ -615,12 +624,18 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
   private async runValidation(name?: FieldPath<TInput> | FieldPath<TInput>[]): Promise<{ valid: boolean; values?: TOutput }> {
     this.hasValidationRun = true;
     const paths = name ? (Array.isArray(name) ? name : [name]).map(String) : undefined;
+    const targetPaths = [...(paths ?? this.fieldOptions.keys())];
     const run = ++this.validationVersion;
+    // A newer run supersedes an older one only for the paths it covers: two fields
+    // validated in the same tick must both apply, while a second validation of the
+    // same field must still win over the first.
+    if (paths) for (const path of paths) this.fieldValidationRuns.set(path, run);
+    else this.fullValidationRun = run;
     const fieldVersions = new Map<string, number>();
-    for (const path of paths ?? this.fieldOptions.keys()) {
+    for (const path of targetPaths) {
       if (this.fieldOptions.has(path)) fieldVersions.set(path, this.fieldValidationVersions.get(path) ?? 0);
     }
-    for (const path of paths ?? this.fieldOptions.keys()) {
+    for (const path of targetPaths) {
       this.validatingFields[path] = true;
       this.ensureFieldState(path).isValidating = true;
     }
@@ -643,12 +658,10 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
       return { valid, values: valid ? schemaResult.values : undefined };
     } finally {
       runInAction(() => {
-        if (this.validationVersion === run) {
-          for (const path of paths ?? this.fieldOptions.keys()) {
-            if (!this.isValidationCurrent(path, run, fieldVersions)) continue;
-            delete this.validatingFields[path];
-            this.ensureFieldState(path).isValidating = false;
-          }
+        for (const path of targetPaths) {
+          if (!this.isValidationCurrent(path, run, fieldVersions)) continue;
+          delete this.validatingFields[path];
+          this.ensureFieldState(path).isValidating = false;
         }
       });
     }
@@ -728,7 +741,9 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
     this.validator.cancelAllDelayed();
     this.touchedValidationFields.clear();
     this.resetVersion += 1;
-    this.validationVersion += 1;
+    // Runs started before reset must not apply to the fresh values.
+    this.fullValidationRun = 0;
+    this.fieldValidationRuns.clear();
     if (!options.keepIsValidating) {
       for (const path of Object.keys(this.validatingFields)) {
         delete this.validatingFields[path];
@@ -879,8 +894,10 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
       || (this.options.mode === 'onTouched' && this.touchedValidationFields.has(path))
       || (this.hasError(path) && this.options.reValidateMode === 'onChange');
   }
+  /** Whether a validation run still owns a path: no newer run covered it and the field was not unregistered or reset. */
   private isValidationCurrent(path: string, run: number, fieldVersions: Map<string, number>): boolean {
-    if (this.validationVersion !== run) return false;
+    const latestRun = Math.max(this.fullValidationRun, this.fieldValidationRuns.get(path) ?? 0);
+    if (latestRun !== run) return false;
     const version = fieldVersions.get(path);
     return version === undefined
       || (this.fieldOptions.has(path) && (this.fieldValidationVersions.get(path) ?? 0) === version);
