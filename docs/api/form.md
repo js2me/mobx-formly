@@ -358,7 +358,9 @@ element or restores `checked` on a single checkbox when it attaches.
 ## `setValue(name, value, config?)`
 
 `config` supports `shouldDirty`, `shouldTouch`, and `shouldValidate`. Dirty tracking and
-touching are enabled by default for `setValue`; validation is opt-in. Pass
+touching are enabled by default for `setValue`. Validation is opt-in until the form has
+been submitted; afterwards `setValue` validates the field like a registered change event,
+following `reValidateMode`. Pass `shouldValidate: false` to skip that. Pass
 `{ shouldTouch: false }` for a technical update that must leave touched state unchanged.
 
 ## `reset(values?, options?)`

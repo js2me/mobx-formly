@@ -484,7 +484,7 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
         if (this.disabled) return;
         this.markTouched(path);
         if (this.options.mode === 'onTouched') this.touchedValidationFields.add(path);
-        if (this.options.mode === 'onBlur' || this.options.mode === 'onTouched' || this.options.mode === 'all' || (this.hasError(path) && this.options.reValidateMode === 'onBlur')) {
+        if (this.shouldValidateOnBlur(path)) {
           this.validator.flushDelayed(path);
           await this.trigger(path);
         }
@@ -575,7 +575,11 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
   private applyValueChange(path: string, config: SetValueConfig): void {
     if (config.shouldDirty ?? true) this.updateDirty(path);
     if (config.shouldTouch ?? true) this.markTouched(path);
-    if (config.shouldValidate) void this.trigger(path as FieldPath<TInput>);
+    // Controls without registered handlers change only through setValue, so after a submit
+    // it follows reValidateMode like a registered change event would.
+    if (config.shouldValidate ?? (this.isSubmitted && this.options.reValidateMode === 'onChange')) {
+      void this.trigger(path as FieldPath<TInput>);
+    }
   }
 
   /**
@@ -889,10 +893,23 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
     this.ensureFieldState(path).isDirty = !!this.dirtyFields[path];
   }
   private shouldValidateOnChange(path: string): boolean {
-    return this.options.mode === 'onChange'
-      || this.options.mode === 'all'
-      || (this.options.mode === 'onTouched' && this.touchedValidationFields.has(path))
-      || (this.hasError(path) && this.options.reValidateMode === 'onChange');
+    if (this.options.mode === 'all') return true;
+    // After a submit `reValidateMode` replaces `mode`, so every changed field is
+    // re-checked, not only the ones that were invalid at submit time.
+    const mode = this.isSubmitted ? this.options.reValidateMode : this.options.mode;
+    if (mode === 'onChange') return true;
+    if (mode === 'onTouched' && this.touchedValidationFields.has(path)) return true;
+    // A field that already has an error, for example from a dependent field validation,
+    // is re-checked on change so the error clears as soon as the value is corrected.
+    return this.hasError(path) && this.options.reValidateMode === 'onChange';
+  }
+  private shouldValidateOnBlur(path: string): boolean {
+    if (this.options.mode === 'all') return true;
+    const mode = this.isSubmitted ? this.options.reValidateMode : this.options.mode;
+    if (mode === 'onBlur') return true;
+    // The first blur of an `onTouched` field validates it, so the touched check is not needed here.
+    if (!this.isSubmitted && mode === 'onTouched') return true;
+    return this.hasError(path) && this.options.reValidateMode === 'onBlur';
   }
   /** Whether a validation run still owns a path: no newer run covered it and the field was not unregistered or reset. */
   private isValidationCurrent(path: string, run: number, fieldVersions: Map<string, number>): boolean {

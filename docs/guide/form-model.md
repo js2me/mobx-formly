@@ -47,8 +47,8 @@ explains how each property changes and includes usage examples.
 - starts validation if the selected `mode` requires it.
 
 Its `onBlur` handler marks the field as touched. Depending on `mode`, it may also
-validate immediately. `reValidateMode` controls when a field that already has an
-error is checked again.
+validate immediately. After the first submit, `reValidateMode` decides which change and
+blur events validate, so a field that was valid at submit time is re-checked as soon as it changes.
 
 ## Reading a field
 
