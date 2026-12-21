@@ -322,6 +322,17 @@ Schema's `~standard.validate` contract.
 Returns `{ name, ref, onChange, onBlur }`. Event handlers accept DOM-like events or
 plain values and return promises because validation may be asynchronous.
 
+When `ref` attaches to a text-like element (text input, textarea, single select), the
+element receives the current `values` entry, so an input that unmounts and mounts again
+renders the stored value. A single checkbox bound to a boolean field gets `checked`
+restored, unless it has the `defaultChecked` attribute.
+
+Radio inputs, checkbox groups, file inputs, and multiple selects are not hydrated. The
+form keeps one ref per field path, while a group registers several inputs under the same
+name; supporting them needs a ref collection per path, so `checked` or
+`option.selected` can be restored for every input of the group. Until then, bind those
+controls to `values` through `checked` or `value` props.
+
 Supported registration options:
 
 | Option                         | Description                                                                                                                                                             |
@@ -340,6 +351,9 @@ Supported registration options:
 Returns the same `createRef()` result as `register(name).ref` without registering
 validation options or field state. It is useful for adapters that need to attach
 a ref before registration. The cached ref is removed by `unregister(name)`.
+
+Like `register(name).ref`, the ref writes the current `values` entry into a text-like
+element or restores `checked` on a single checkbox when it attaches.
 
 ## `setValue(name, value, config?)`
 

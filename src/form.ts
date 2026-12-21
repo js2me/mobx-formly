@@ -13,6 +13,29 @@ import { FormValidator } from './validation.js';
 const isPromiseLike = (value: unknown): value is Promise<void> =>
   !!value && typeof (value as Promise<void>).then === 'function';
 
+/** Input types whose DOM state is not rendered through the `value` property. */
+const NON_VALUE_INPUT_TYPES = new Set(['radio', 'file']);
+
+/**
+ * Whether a newly attached element can render the stored field value itself.
+ *
+ * Text inputs, textareas, number inputs, and single selects render the value through
+ * the `value` property, so an input that unmounts and mounts again shows the stored
+ * value instead of an empty DOM state.
+ *
+ * Radio inputs, file inputs, and multiple selects are not hydratable. Checkbox groups
+ * and radio groups register several inputs under one field name, while the form keeps
+ * a single ref per path, so restoring `checked` or `option.selected` for every input
+ * of a group needs a ref collection per path. Until then such controls are bound to
+ * `values` through `checked` or `value` props. A single checkbox is handled separately
+ * through `checked`.
+ */
+const isHydratableElement = (node: HTMLElement | null): node is HTMLInputElement => {
+  if (!node) return false;
+  const element = node as HTMLInputElement;
+  return !element.multiple && !NON_VALUE_INPUT_TYPES.has(element.type) && typeof element.value === 'string';
+};
+
 /**
  * Error thrown by `form.submit()` when validation fails.
  *
@@ -463,12 +486,15 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
   /**
    * Returns the stable MobX-aware ref for a field path, creating it on demand.
    * The ref can be used by a view adapter before the field is registered.
+   *
+   * When the ref attaches to a hydratable element, the element receives the current
+   * field value; see `isHydratableElement` for which elements qualify.
    */
   ref(name: FieldPath<TInput>): Ref<HTMLElement | null> {
     const path = name as string;
     let ref = this.refs.get(path);
     if (!ref) {
-      ref = createRef<HTMLElement | null>();
+      ref = createRef<HTMLElement | null>({ onSet: (node) => this.hydrateRefValue(path, node) });
       this.refs.set(path, ref);
     }
     return ref;
@@ -821,6 +847,26 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
   private markTouched(path: string): void {
     this.touchedFields[path] = true;
     this.ensureFieldState(path).isTouched = true;
+  }
+  /** Renders the stored field value in a newly attached element without touching field state. */
+  private hydrateRefValue(path: string, node: HTMLElement | null): void {
+    if (!node) return;
+    const element = node as HTMLInputElement;
+    const value = getAtPath(this.values, path);
+    // `extractValue` stores a checkbox as `checked`, so a single checkbox bound to a boolean
+    // field is restored through `checked`. A `defaultChecked` input keeps its own initial state.
+    if (element.type === 'checkbox') {
+      if (element.defaultChecked && !element.disabled) return;
+      element.checked = value === element.value || !!value;
+      return;
+    }
+    if (!isHydratableElement(element)) return;
+    // Only values that render as text: dates, objects, and arrays would be stringified into
+    // something the element cannot show, like "[object Object]".
+    if (typeof value !== 'string' && typeof value !== 'number') return;
+    // `valueAsNumber` stores an empty number input as NaN, so NaN renders as an empty element.
+    if (Number.isNaN(value)) return;
+    element.value = String(value);
   }
   private updateDirty(path: string): void {
     if (isEqual(getAtPath(this.values, path), getAtPath(this.defaultValues, path))) delete this.dirtyFields[path];
