@@ -1,5 +1,13 @@
 # mobx-formly
 
+## 0.4.0
+
+### Minor Changes
+
+- e838696: Render the stored field value when a field ref attaches. `register(name).ref` and `ref(name)` now write the current `values` entry into a newly attached text-like element and restore `checked` on a single checkbox, so an input that unmounts and mounts again shows the stored value instead of mounting empty. Radio inputs, checkbox groups, file inputs, and multiple selects are not hydrated: a group registers several inputs under one field name, which needs a ref collection per path.
+- e838696: Supersede validation results per field instead of per form. When several fields were validated in the same tick, for example by consecutive `setValue` calls with `shouldValidate`, only the last run applied its errors and the other fields kept stale errors until the next full validation; `validatingFields` also stayed set for them. A newer run now supersedes an older one only for the fields it covered.
+- e838696: Re-validate every changed field after the first submit and let `setValue` follow `reValidateMode` once the form has been submitted. Previously a field was re-checked on change only while it already had an error, and `setValue` validated only with an explicit `shouldValidate`, so controls without registered handlers kept stale errors until the next submit. An explicit `shouldValidate` still takes precedence.
+
 ## 0.3.0
 
 ### Minor Changes
