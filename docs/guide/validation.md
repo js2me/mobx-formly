@@ -25,7 +25,11 @@ Nested paths use dot notation, for example `profile.email`.
 - `onTouched` — after the first blur, then after changes
 - `all` — after changes and blur
 
-`reValidateMode` controls how an already-invalid field is revalidated. It defaults to `onChange`.
+`reValidateMode` controls validation after the first submit and defaults to `onChange`.
+Once the form has been submitted, it replaces `mode` for registered change and blur events
+and for `setValue`: with `onChange` every changed field is re-checked, with `onBlur` every
+blurred field is. Before the first submit, a field that already has an error, for example
+from a dependent field validation, is also re-checked when `reValidateMode` matches the event.
 
 ## Rule validation
 
@@ -58,4 +62,4 @@ Use `setError` for server-side or application errors and `clearErrors` to remove
 Server-side or application errors can be added and cleared independently from schema
 validation. Errors can be cleared for one field, several fields, or the whole form.
 
-`trigger(name?)` validates one field, several fields, or the complete form and returns a boolean indicating whether the selected fields are valid. Validation results from older async runs are ignored when a newer run supersedes them.
+`trigger(name?)` validates one field, several fields, or the complete form and returns a boolean indicating whether the selected fields are valid. Validation is asynchronous, so runs may overlap. A newer run supersedes an older one only for the fields it covered: a second validation of the same field wins over the first, while two different fields validated in the same tick both apply their results. `reset()` supersedes every run started before it.

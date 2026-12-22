@@ -13,6 +13,29 @@ import { FormValidator } from './validation.js';
 const isPromiseLike = (value: unknown): value is Promise<void> =>
   !!value && typeof (value as Promise<void>).then === 'function';
 
+/** Input types whose DOM state is not rendered through the `value` property. */
+const NON_VALUE_INPUT_TYPES = new Set(['radio', 'file']);
+
+/**
+ * Whether a newly attached element can render the stored field value itself.
+ *
+ * Text inputs, textareas, number inputs, and single selects render the value through
+ * the `value` property, so an input that unmounts and mounts again shows the stored
+ * value instead of an empty DOM state.
+ *
+ * Radio inputs, file inputs, and multiple selects are not hydratable. Checkbox groups
+ * and radio groups register several inputs under one field name, while the form keeps
+ * a single ref per path, so restoring `checked` or `option.selected` for every input
+ * of a group needs a ref collection per path. Until then such controls are bound to
+ * `values` through `checked` or `value` props. A single checkbox is handled separately
+ * through `checked`.
+ */
+const isHydratableElement = (node: HTMLElement | null): node is HTMLInputElement => {
+  if (!node) return false;
+  const element = node as HTMLInputElement;
+  return !element.multiple && !NON_VALUE_INPUT_TYPES.has(element.type) && typeof element.value === 'string';
+};
+
 /**
  * Error thrown by `form.submit()` when validation fails.
  *
@@ -191,6 +214,9 @@ export interface Form<TInput extends FieldValues = FieldValues, TOutput = TInput
   /**
    * Validates one field, several fields, or the complete form.
    *
+   * A newer run supersedes an older one only for the fields it covered, so
+   * validations of different fields started in the same tick all apply.
+   *
    * [**Documentation**](https://js2me.github.io/mobx-formly/api/form.html#triggername)
    */
   trigger(name?: FieldPath<TInput> | FieldPath<TInput>[], config?: TriggerConfig): Promise<boolean>;
@@ -320,7 +346,13 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
   private activeSubmissions = 0;
   private resetVersion = 0;
   private readonly isValidOverride = observable.box<boolean | undefined>(undefined);
+  /** Source of monotonically increasing validation run ids. */
   private validationVersion = 0;
+  /** Latest run that validated every field, started by `trigger()`, `mutate()`, submit, or the `isValid` warm-up. */
+  private fullValidationRun = 0;
+  /** Latest run that validated a given path through a partial `trigger(name)` or `setValue` validation. */
+  private readonly fieldValidationRuns = new Map<string, number>();
+  /** Bumped by `unregister` and `resetField` so results of a run started before them are dropped for that field. */
   private readonly fieldValidationVersions = new Map<string, number>();
   /** Whether at least one validation pass has completed since construction or reset. */
   private hasValidationRun = false;
@@ -452,7 +484,7 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
         if (this.disabled) return;
         this.markTouched(path);
         if (this.options.mode === 'onTouched') this.touchedValidationFields.add(path);
-        if (this.options.mode === 'onBlur' || this.options.mode === 'onTouched' || this.options.mode === 'all' || (this.hasError(path) && this.options.reValidateMode === 'onBlur')) {
+        if (this.shouldValidateOnBlur(path)) {
           this.validator.flushDelayed(path);
           await this.trigger(path);
         }
@@ -463,12 +495,15 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
   /**
    * Returns the stable MobX-aware ref for a field path, creating it on demand.
    * The ref can be used by a view adapter before the field is registered.
+   *
+   * When the ref attaches to a hydratable element, the element receives the current
+   * field value; see `isHydratableElement` for which elements qualify.
    */
   ref(name: FieldPath<TInput>): Ref<HTMLElement | null> {
     const path = name as string;
     let ref = this.refs.get(path);
     if (!ref) {
-      ref = createRef<HTMLElement | null>();
+      ref = createRef<HTMLElement | null>({ onSet: (node) => this.hydrateRefValue(path, node) });
       this.refs.set(path, ref);
     }
     return ref;
@@ -540,7 +575,11 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
   private applyValueChange(path: string, config: SetValueConfig): void {
     if (config.shouldDirty ?? true) this.updateDirty(path);
     if (config.shouldTouch ?? true) this.markTouched(path);
-    if (config.shouldValidate) void this.trigger(path as FieldPath<TInput>);
+    // Controls without registered handlers change only through setValue, so after a submit
+    // it follows reValidateMode like a registered change event would.
+    if (config.shouldValidate ?? (this.isSubmitted && this.options.reValidateMode === 'onChange')) {
+      void this.trigger(path as FieldPath<TInput>);
+    }
   }
 
   /**
@@ -589,12 +628,18 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
   private async runValidation(name?: FieldPath<TInput> | FieldPath<TInput>[]): Promise<{ valid: boolean; values?: TOutput }> {
     this.hasValidationRun = true;
     const paths = name ? (Array.isArray(name) ? name : [name]).map(String) : undefined;
+    const targetPaths = [...(paths ?? this.fieldOptions.keys())];
     const run = ++this.validationVersion;
+    // A newer run supersedes an older one only for the paths it covers: two fields
+    // validated in the same tick must both apply, while a second validation of the
+    // same field must still win over the first.
+    if (paths) for (const path of paths) this.fieldValidationRuns.set(path, run);
+    else this.fullValidationRun = run;
     const fieldVersions = new Map<string, number>();
-    for (const path of paths ?? this.fieldOptions.keys()) {
+    for (const path of targetPaths) {
       if (this.fieldOptions.has(path)) fieldVersions.set(path, this.fieldValidationVersions.get(path) ?? 0);
     }
-    for (const path of paths ?? this.fieldOptions.keys()) {
+    for (const path of targetPaths) {
       this.validatingFields[path] = true;
       this.ensureFieldState(path).isValidating = true;
     }
@@ -617,12 +662,10 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
       return { valid, values: valid ? schemaResult.values : undefined };
     } finally {
       runInAction(() => {
-        if (this.validationVersion === run) {
-          for (const path of paths ?? this.fieldOptions.keys()) {
-            if (!this.isValidationCurrent(path, run, fieldVersions)) continue;
-            delete this.validatingFields[path];
-            this.ensureFieldState(path).isValidating = false;
-          }
+        for (const path of targetPaths) {
+          if (!this.isValidationCurrent(path, run, fieldVersions)) continue;
+          delete this.validatingFields[path];
+          this.ensureFieldState(path).isValidating = false;
         }
       });
     }
@@ -702,7 +745,9 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
     this.validator.cancelAllDelayed();
     this.touchedValidationFields.clear();
     this.resetVersion += 1;
-    this.validationVersion += 1;
+    // Runs started before reset must not apply to the fresh values.
+    this.fullValidationRun = 0;
+    this.fieldValidationRuns.clear();
     if (!options.keepIsValidating) {
       for (const path of Object.keys(this.validatingFields)) {
         delete this.validatingFields[path];
@@ -822,19 +867,54 @@ export class BaseForm<TInput extends FieldValues = FieldValues, TOutput = TInput
     this.touchedFields[path] = true;
     this.ensureFieldState(path).isTouched = true;
   }
+  /** Renders the stored field value in a newly attached element without touching field state. */
+  private hydrateRefValue(path: string, node: HTMLElement | null): void {
+    if (!node) return;
+    const element = node as HTMLInputElement;
+    const value = getAtPath(this.values, path);
+    // `extractValue` stores a checkbox as `checked`, so a single checkbox bound to a boolean
+    // field is restored through `checked`. A `defaultChecked` input keeps its own initial state.
+    if (element.type === 'checkbox') {
+      if (element.defaultChecked && !element.disabled) return;
+      element.checked = value === element.value || !!value;
+      return;
+    }
+    if (!isHydratableElement(element)) return;
+    // Only values that render as text: dates, objects, and arrays would be stringified into
+    // something the element cannot show, like "[object Object]".
+    if (typeof value !== 'string' && typeof value !== 'number') return;
+    // `valueAsNumber` stores an empty number input as NaN, so NaN renders as an empty element.
+    if (Number.isNaN(value)) return;
+    element.value = String(value);
+  }
   private updateDirty(path: string): void {
     if (isEqual(getAtPath(this.values, path), getAtPath(this.defaultValues, path))) delete this.dirtyFields[path];
     else this.dirtyFields[path] = true;
     this.ensureFieldState(path).isDirty = !!this.dirtyFields[path];
   }
   private shouldValidateOnChange(path: string): boolean {
-    return this.options.mode === 'onChange'
-      || this.options.mode === 'all'
-      || (this.options.mode === 'onTouched' && this.touchedValidationFields.has(path))
-      || (this.hasError(path) && this.options.reValidateMode === 'onChange');
+    if (this.options.mode === 'all') return true;
+    // After a submit `reValidateMode` replaces `mode`, so every changed field is
+    // re-checked, not only the ones that were invalid at submit time.
+    const mode = this.isSubmitted ? this.options.reValidateMode : this.options.mode;
+    if (mode === 'onChange') return true;
+    if (mode === 'onTouched' && this.touchedValidationFields.has(path)) return true;
+    // A field that already has an error, for example from a dependent field validation,
+    // is re-checked on change so the error clears as soon as the value is corrected.
+    return this.hasError(path) && this.options.reValidateMode === 'onChange';
   }
+  private shouldValidateOnBlur(path: string): boolean {
+    if (this.options.mode === 'all') return true;
+    const mode = this.isSubmitted ? this.options.reValidateMode : this.options.mode;
+    if (mode === 'onBlur') return true;
+    // The first blur of an `onTouched` field validates it, so the touched check is not needed here.
+    if (!this.isSubmitted && mode === 'onTouched') return true;
+    return this.hasError(path) && this.options.reValidateMode === 'onBlur';
+  }
+  /** Whether a validation run still owns a path: no newer run covered it and the field was not unregistered or reset. */
   private isValidationCurrent(path: string, run: number, fieldVersions: Map<string, number>): boolean {
-    if (this.validationVersion !== run) return false;
+    const latestRun = Math.max(this.fullValidationRun, this.fieldValidationRuns.get(path) ?? 0);
+    if (latestRun !== run) return false;
     const version = fieldVersions.get(path);
     return version === undefined
       || (this.fieldOptions.has(path) && (this.fieldValidationVersions.get(path) ?? 0) === version);
