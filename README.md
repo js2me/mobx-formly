@@ -6,6 +6,8 @@
 
 Observable, framework-agnostic forms for MobX 6. No React dependency and no hooks required. Supports Zod and Valibot schemas, async validation, nested paths, and granular field state.
 
+[Make a one-time donation on Boosty](https://boosty.to/js2me/donate)
+
 ## Documentation
 
 [Read the documentation →](https://js2me.github.io/mobx-formly/)
